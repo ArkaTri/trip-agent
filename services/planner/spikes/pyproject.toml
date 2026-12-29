@@ -1,0 +1,19 @@
+[project]
+name = "trip-agent-spikes"
+version = "0.1.0"
+description = "One-off measurement scripts (not production code)."
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "boto3[crt]>=1.41",
+    "awscrt>=0.30",
+]
+
+[tool.uv]
+package = false
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
