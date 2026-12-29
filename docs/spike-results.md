@@ -1,6 +1,6 @@
 # Hasil spike awal
 
-Angka S1, S2, S3, S5, dan S8 berasal dari skrip di `services/planner/spikes/`; S4, S6, dan S7 dari
+Angka S1, S2, S3, S5, S8, dan S9 berasal dari skrip di `services/planner/spikes/`; S4, S6, dan S7 dari
 dokumentasi resmi dan perhitungan. Hanya angka ringkasan; tidak ada respons mentah, nama tempat,
 alamat, koordinat hasil, atau PlaceId dari penyedia.
 
@@ -13,7 +13,8 @@ alamat, koordinat hasil, atau PlaceId dari penyedia.
 | GB | Jam buka ada untuk ≥30% tempat | 0% dari 100 `GetPlace` dan 1.976 hasil `SearchText` | Tidak lolos. Jam buka dari kurasi manual; sisanya "belum diketahui" (ADR-013) |
 | GC | Ada model yang memenuhi ADR-012 | Tiga kandidat lolos tool use di `us-east-1`; di `ap-southeast-1` tidak ada | Lolos. Bedrock dipanggil di `us-east-1`; model final dipilih lewat golden set dan harga |
 | GD | Biaya ≤ US$0,15 per rencana | US$0,059–0,138 | Lolos (S7) |
-| GE | `PlaceId` sama ditemukan ulang untuk ≥80% tempat | Lihat S8 | Menentukan langkah 1–2 di ADR-014 |
+| GE | `PlaceId` sama ditemukan ulang untuk ≥80% tempat | 27/50 (54%) | Tidak lolos. Jalur cadangan ADR-014 berlaku: kandidat langsung dari `SearchText` + `Storage` |
+| GF | `SearchText` saja memberi ≥20 tempat wisata dan ≥6 kuliner per wilayah | Lihat S9 | Wilayah yang tidak lolos di 30 km dicari di 50 km; tetap tidak lolos → tidak didukung |
 
 ### Temuan yang mengubah rancangan
 1. **Jam buka tidak tersedia di region GrabMaps.** Referensi API menyatakan hal yang sama: `AdditionalFeatures` hanya menerima `TimeZone`. Parameter di skrip sudah benar.
@@ -21,6 +22,7 @@ alamat, koordinat hasil, atau PlaceId dari penyedia.
 3. **`Geocode` ditolak.** Geocode memakai `SearchText`.
 4. **Hasil rute Grab tidak punya izin penyimpanan** di Service Terms (S6), sehingga menit dan km tidak disimpan (ADR-015).
 5. **Nova 2 Lite tidak tersedia on-demand** di kedua region; yang tersisa `amazon.nova-lite-v1:0`.
+6. **Hasil `SearchNearby` dan `SearchText` tidak saling menggantikan.** Hampir setengah kandidat `SearchNearby` tidak muncul lagi di `SearchText`, walaupun dicari dengan nama yang sama di posisi yang sama (S8). Kandidat yang akan disimpan harus dicari dengan operasi yang mengizinkan penyimpanan sejak awal.
 
 ### Catatan metode
 - Di run pertama S1 + S2, kolom "filter kategori wisata" `SearchNearby` dan kolom `alam` ikut menghitung `parking_garage-parking_house` (cocok dengan fragmen "park"). Angka GA memakai run lanjutan dengan daftar kategori eksplisit.
@@ -228,6 +230,30 @@ Tidak ada error API.
 Panggilan run ini: 60
 <!-- S8:end -->
 
+<!-- S9:start -->
+## S9 — Kandidat dari SearchText dengan filter lingkaran
+
+Syarat GF per wilayah: ≥20 tempat wisata unik dan ≥6 tempat kuliner unik. Wilayah yang belum memenuhi dicari sekali lagi di radius 50 km.
+
+| Wilayah | radius km | hasil di radius | wisata unik | kuliner unik | query gagal | GF |
+|---|---|---|---|---|---|---|
+| Batu | 30 | 400 | 113 | 31 | 0 | ya |
+| Bromo | 30 | 363 | 59 | 30 | 0 | ya |
+| Lembang | 30 | 400 | 111 | 38 | 0 | ya |
+| Yogyakarta | 30 | 400 | 129 | 43 | 0 | ya |
+| Banyuwangi | 30 | 370 | 64 | 34 | 0 | ya |
+
+- GF (5 wilayah): lolos di 30 km 5
+
+| Operasi | n sukses | p50 ms | p95 ms |
+|---|---|---|---|
+| SearchText 30 km | 40 | 320 | 464 |
+
+Tidak ada error API.
+
+Panggilan run ini: 40
+<!-- S9:end -->
+
 ## S4 — Harga Amazon Location (ap-southeast-1)
 | Bucket | US$ per 1.000 permintaan |
 |---|---|
@@ -258,13 +284,15 @@ Sumber: data harga halaman https://aws.amazon.com/location/pricing/ (publikasi 1
 |---|---|---|---|---|---|---|---|
 | Ringan | 3 | 8 | 8 | 12 | Ministral 14B | US$0,059 | US$0,071 |
 | Berat + perbaikan | 5 | 12 | 17 | 24 | Qwen3 Next 80B | US$0,114 | US$0,138 |
+| Ringan, jalur cadangan ADR-014 | 3 | 8 | 0 | 12 | Ministral 14B | US$0,055 | US$0,067 |
+| Berat, jalur cadangan ADR-014 | 5 | 12 | 0 | 24 | Qwen3 Next 80B | US$0,088 | US$0,112 |
 
-Rumus di `architecture.md` §10. Geocode dan simpan tempat memakai bucket Stored. Token = ASUMSI 20 ribu input dan 4 ribu output. Harga LLM: https://aws.amazon.com/bedrock/pricing/ (Nova Lite belum dicatat).
+Rumus di `architecture.md` §10. Geocode dan simpan tempat memakai bucket Stored. Di jalur cadangan, pencarian juga memakai bucket Stored, tetapi tidak ada panggilan simpan terpisah. Token = ASUMSI 20 ribu input dan 4 ribu output. Harga LLM: https://aws.amazon.com/bedrock/pricing/ (Nova Lite belum dicatat).
 
 <!-- LEDGER:start -->
 ## Pemakaian kuota spike (kumulatif)
 | Layanan | Panggilan | Batas |
 |---|---|---|
-| location | 232 | 300 |
+| location | 272 | 300 |
 | bedrock | 5 | 10 |
 <!-- LEDGER:end -->

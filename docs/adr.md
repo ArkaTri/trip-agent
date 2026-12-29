@@ -18,7 +18,7 @@ Aturan: keputusan yang sudah `Diterima` tidak diedit isinya. Kalau berubah, tuli
 | 011 | Itinerary JSONB berversi (append-only) | Diterima |
 | 012 | Model LLM dipilih lewat spike dengan kriteria tertulis | Diterima |
 | 013 | Jam buka dari kurasi manual dengan sumber dan tanggal cek | Diterima |
-| 014 | Tempat terpilih disimpan lewat `SearchText` + `Storage` | Diterima (menggantikan ADR-009) |
+| 014 | Tempat terpilih disimpan lewat `SearchText` + `Storage` | Diterima (menggantikan ADR-009); jalur cadangan berlaku karena S8 = 54% |
 | 015 | Waktu tempuh dan jarak rute tidak disimpan | Diterima |
 
 ADR-001–012 diterima pada 21 Des 2026. ADR-013–015 diterima pada 29 Des 2026.

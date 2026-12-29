@@ -154,9 +154,9 @@ def pct(part: int, whole: int) -> str:
 
 _TEMPLATE = """# Hasil spike awal
 
-Angka S1, S2, S3, S5, dan S8 berasal dari skrip di `services/planner/spikes/`; S4, S6, dan S7 dari
-dokumentasi resmi dan perhitungan. Hanya angka ringkasan; tidak ada respons mentah, nama tempat,
-alamat, koordinat hasil, atau PlaceId dari penyedia.
+Angka S1, S2, S3, S5, S8, dan S9 berasal dari skrip di `services/planner/spikes/`; S4, S6, dan S7
+dari dokumentasi resmi dan perhitungan. Hanya angka ringkasan; tidak ada respons mentah, nama
+tempat, alamat, koordinat hasil, atau PlaceId dari penyedia.
 
 <!-- SUMMARY:start -->
 <!-- SUMMARY:end -->
@@ -175,6 +175,9 @@ alamat, koordinat hasil, atau PlaceId dari penyedia.
 
 <!-- S8:start -->
 <!-- S8:end -->
+
+<!-- S9:start -->
+<!-- S9:end -->
 
 ## S4 — Harga Amazon Location
 
