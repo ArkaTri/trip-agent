@@ -1,6 +1,6 @@
 # Aturan domain & glosarium
 
-Versi 1.0 · 14 Des 2026 · Status: disetujui 21 Des 2026
+Versi 1.1 · 29 Des 2026 · Status: disetujui
 Dokumen ini adalah sumber kebenaran untuk istilah, aturan waktu, aturan validasi, dan rumus biaya. Kode validator dan kalkulator biaya (`services/planner`) harus mengikuti dokumen ini. Kalau aturan berubah: ubah dokumen ini dulu, lalu kode dan tes.
 Label: ASUMSI = nilai default yang bisa diedit pengguna atau diubah setelah data nyata terkumpul.
 
@@ -22,6 +22,8 @@ Label: ASUMSI = nilai default yang bisa diedit pengguna atau diubah setelah data
 | Level budget | `hemat`, `sedang`, `nyaman` — memengaruhi default biaya makan dan jenis tempat |
 | Patungan | Total biaya dibagi rata per orang |
 | Validasi | Pemeriksaan deterministik (kode, bukan LLM) per slot |
+| Jam buka kurasi | Jam buka yang dikumpulkan manual dari sumber resmi pengelola, lengkap dengan URL dan tanggal cek |
+| Jeda | Selisih selesai slot sebelumnya dan mulai slot ini; mencakup waktu tempuh dan buffer |
 | Status slot | `pass` (lolos), `fail` (gagal), `unknown` (belum diketahui — data tidak tersedia) |
 | Peringatan | Hal yang perlu dicek pengguna tapi tidak membuat slot gagal |
 | Perbaikan (repair) | 1x panggilan LLM untuk mengganti slot yang gagal |
@@ -37,7 +39,7 @@ Label: ASUMSI = nilai default yang bisa diedit pengguna atau diubah setelah data
 | T3 | Jam berangkat hari 1 | 06.00 | Ya |
 | T4 | Jendela makan siang / makan malam | 11.30–13.30 / 18.00–20.00, durasi 60 mnt | Durasi ya |
 | T5 | Sarapan | Dianggap di penginapan, tidak dijadwalkan | — |
-| T6 | Buffer setiap perpindahan | waktu tempuh penyedia + 15 mnt | Tidak |
+| T6 | Buffer setiap perpindahan | waktu tempuh penyedia + 15 mnt; jam mulai hasil penjadwal dibulatkan ke atas ke kelipatan 5 mnt | Tidak |
 | T7 | Istirahat menyetir | Setelah >180 mnt menyetir tanpa henti, sisipkan `rest` 20 mnt | Tidak |
 | T8 | Durasi default kegiatan per kategori (ASUMSI) | alam/pantai/air terjun 120 · taman hiburan/kebun binatang 180 · museum/budaya/candi 90 · viewpoint/taman kota 45 · kuliner 60 · oleh-oleh/belanja 45 · tempat ibadah 30 (menit) | Ya |
 | T9 | Staycation check-in / check-out | 14.00 / 12.00 | Ya |
@@ -54,7 +56,7 @@ Status rencana: jumlah slot per status. Label "siap pakai" bila 0 slot `fail`.
 | V1 `PLACE_REF` | Slot `activity`/`meal` merujuk tempat yang ada di tabel `places` (atau kandidat job) | error | — (wajib) |
 | V2 `NO_OVERLAP` | Slot dalam satu hari tidak tumpang tindih | error | — |
 | V3 `TRAVEL_TIME` | mulai slot ≥ selesai slot sebelumnya + waktu tempuh + 15 mnt | error | Rute gagal dihitung → status `unknown`, waktu tempuh diisi perkiraan (jarak garis lurus × 1,4 ÷ 40 km/jam) dan ditandai "perkiraan" |
-| V4 `OPENING_HOURS` | [mulai, selesai] berada di dalam jam buka hari itu | error | Jam buka tidak tersedia → `unknown` + tombol "Cek di Google Maps" |
+| V4 `OPENING_HOURS` | [mulai, selesai] berada di dalam jam buka hari itu | error | Tidak ada jam buka kurasi untuk tempat dan hari itu, atau `checked_at` > 180 hari → `unknown` + tombol "Cek di Google Maps" |
 | V5 `DAY_WINDOW` | Slot di dalam jam aktif harian | peringatan | — (contoh sah: sunrise Bromo) |
 | V6 `HOLIDAY_HOURS` | Tanggal libur nasional/cuti bersama | peringatan | "Jam buka hari libur bisa berbeda" |
 | V7 `DRIVING_LIMIT` | Total menyetir per hari ≤ 8 jam | peringatan | — |
@@ -64,7 +66,7 @@ Status rencana: jumlah slot per status. Label "siap pakai" bila 0 slot `fail`.
 | V11 `VEHICLE_CAPACITY` | orang ≤ kendaraan × kapasitas (mobil 7, motor 2) | error (ditolak di form) | — |
 
 ## 4. Aturan biaya
-Semua nilai dalam Rupiah bulat. Setiap komponen menyimpan rumus dan asumsi yang dipakai agar bisa diaudit dan diedit.
+Semua nilai dalam Rupiah bulat. Setiap komponen menyimpan rumus dan asumsi yang dipakai agar bisa diaudit dan diedit. Pengecualian: total kilometer pada C1 tidak disimpan maupun ditulis di rumus (D7).
 
 | Kode | Komponen | Rumus | Default (ASUMSI kecuali disebut) |
 |---|---|---|---|
@@ -92,12 +94,14 @@ Semua nilai dalam Rupiah bulat. Setiap komponen menyimpan rumus dan asumsi yang 
 ## 6. Aturan data & privasi
 | Kode | Aturan |
 |---|---|
-| D1 | Data tempat dari penyedia hanya disimpan bila diambil dengan `intendedUse = Stored` (FAKTA: hasil Places bisa disimpan tanpa batas waktu hanya dengan pengaturan ini) |
+| D1 | Data tempat dari penyedia hanya disimpan bila diambil lewat `SearchText` dengan `IntendedUse=Storage` (FAKTA: hasil Places boleh disimpan tanpa batas waktu hanya dengan pengaturan ini; ADR-014) |
 | D2 | Hasil pencarian kandidat (`SingleUse`) hanya di memori job: tidak masuk DB dan tidak ditulis ke log |
-| D3 | Atribusi penyedia data/peta tampil di peta dan halaman bagikan (teks pasti dicek saat spike awal) |
+| D3 | Atribusi penyedia data/peta tampil di peta dan halaman bagikan berupa atribusi bawaan peta ditambah tautan ke halaman sumber data Amazon Location (FAKTA: tautan itu wajib terlihat wajar oleh pengguna) |
 | D4 | Form tidak meminta nama, nomor HP, atau alamat rumah. Titik berangkat = nama kota/kecamatan |
 | D5 | Kalender libur di `data/holidays_2027.json`, diisi dari SKB libur nasional dan cuti bersama resmi |
 | D6 | Rencana tamu yang tidak dibuka 90 hari dihapus otomatis oleh job harian |
+| D7 | Menit, jarak, dan geometri rute dari penyedia tidak masuk DB, log, atau respons API. Yang disimpan: jam slot, status, dan nominal biaya (ADR-015) |
+| D8 | Jam buka kurasi disimpan di `data/opening_hours.json`. Setiap entri wajib punya `source_url` resmi pengelola dan `checked_at` (ADR-013) |
 
 ## 7. Batas input
 | Field | Batas |
@@ -111,5 +115,6 @@ Semua nilai dalam Rupiah bulat. Setiap komponen menyimpan rumus dan asumsi yang 
 | Tujuan | Pulau Jawa (WIB); di luar itu ditolak dengan pesan |
 
 ## Sumber
-- Bucket harga dan penyimpanan hasil Places (`intendedUse = Stored`): https://docs.aws.amazon.com/location/latest/developerguide/places-pricing.html
+- Bucket harga dan penyimpanan hasil Places: https://docs.aws.amazon.com/location/latest/developerguide/places-pricing.html
+- Kewajiban atribusi: https://docs.aws.amazon.com/location/latest/developerguide/data-attribution.html
 - Harga BBM Des 2026: https://www.viva.co.id/bisnis/1947615-cek-harga-bbm-pertamina-terbaru-1-desember-2026-pertamax-hingga-pertalite-masih-segini

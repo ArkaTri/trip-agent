@@ -1,6 +1,6 @@
 # Akses, keamanan, konfigurasi
 
-Versi 1.1 · 21 Des 2026 · Status: disetujui
+Versi 1.2 · 29 Des 2026 · Status: disetujui
 Label: FAKTA = ada sumber; ASUMSI = dicek saat build.
 
 ---
@@ -39,7 +39,7 @@ Semua tabel: `alter table ... enable row level security`. Peran `anon` = pengunj
 | itinerary_versions | pemilik trip **atau** trip `is_sample` | pemilik trip, `source = 'edited'` (lewat route setelah validasi) | ✗ | ✗ (ikut cascade) |
 | generation_jobs | pemilik | authenticated, `owner_id = auth.uid()`, `status = 'queued'` | ✗ (hanya sistem) | ✗ |
 | llm_calls | ✗ (hanya sistem/admin via `is_admin()`) | ✗ | ✗ | ✗ |
-| places | authenticated + anon (data publik yang sudah `Stored`) | ✗ (hanya sistem) | ✗ | ✗ |
+| places | authenticated + anon (data publik yang diambil dengan `Storage`) | ✗ (hanya sistem) | ✗ | ✗ |
 | share_links | pemilik trip | pemilik trip | pemilik trip (`revoked_at`) | ✗ |
 | feedback | pemilik baris | `user_id = auth.uid()` dan trip miliknya | pemilik baris | ✗ |
 | events | ✗ | anon + authenticated; `user_id` null atau = `auth.uid()`; `name` di daftar tertutup | ✗ | ✗ |
@@ -90,7 +90,7 @@ Aturan: file `.env*` tidak pernah di-commit kecuali `.env.example` (hanya nama v
 |---|---|---|
 | `trip-agent-vercel-invoke` | OIDC Vercel, kondisi: project + environment `production` (dan `preview` untuk role terpisah bila perlu) | `lambda:InvokeFunction` pada ARN `planner-generate` dan `planner-sync` saja |
 | `trip-agent-github-deploy` | OIDC GitHub, kondisi: repo `ArkaTri/trip-agent`, branch `main` | Deploy CloudFormation/SAM untuk resource berprefiks `trip-agent-*`, bucket artefak SAM, `iam:PassRole` hanya ke role Lambda project |
-| `trip-agent-planner-exec` | Lambda | `geo-places:` Geocode, SearchText, SearchNearby, GetPlace · `geo-routes:CalculateRoutes` · `bedrock:InvokeModel` pada ARN model terpilih · `ssm:GetParameter` pada `/trip-agent/prod/*` · log CloudWatch |
+| `trip-agent-planner-exec` | Lambda | `geo-places:` SearchText, SearchNearby · `geo-routes:CalculateRoutes` · `bedrock:InvokeModel` hanya pada `arn:aws:bedrock:us-east-1::foundation-model/<BEDROCK_MODEL_ID>` · `ssm:GetParameter` pada `/trip-agent/prod/*` · log CloudWatch |
 | IAM user harian (manusia) | Login konsol + MFA | Administrasi akun; dipakai juga untuk `aws login` di laptop |
 Bootstrap manual sekali: OIDC provider Vercel dan GitHub di IAM, role deploy. Selebihnya lewat SAM.
 
@@ -111,7 +111,8 @@ Halaman `/privasi` memuat:
 - Kontak untuk permintaan hapus data.
 
 ## 9. Atribusi & lisensi data
-- Peta dan data tempat: atribusi sesuai style/peta penyedia (MapLibre attribution control) dan teks atribusi di halaman hasil & bagikan. Teks pasti dan syarat tampilan dicek di AWS Service Terms bagian Amazon Location saat spike awal (ASUMSI).
+- Peta dan data tempat: atribusi sesuai style/peta penyedia (MapLibre attribution control) dan teks atribusi di halaman hasil & bagikan. Halaman hasil, halaman bagikan, dan `/privasi` memuat tautan ke halaman sumber data Amazon Location (FAKTA: wajib terlihat wajar oleh pengguna). Atribusi bawaan di pojok peta tidak dihapus atau ditutupi.
+- Menit, jarak, dan geometri rute tidak disimpan di DB atau log (ADR-015).
 - Link "Buka di Google Maps" hanya berupa URL, tanpa API.
 - Kode repo: lisensi MIT (ASUMSI, diputuskan saat scaffold).
 
@@ -133,6 +134,8 @@ Halaman `/privasi` memuat:
 ## Sumber
 - Anonymous sign-in Supabase (klaim `is_anonymous`, batas IP, CAPTCHA, linking): https://supabase.com/docs/guides/auth/auth-anonymous
 - OIDC Vercel → AWS: https://vercel.com/docs/oidc/aws
+- Atribusi data Amazon Location: https://docs.aws.amazon.com/location/latest/developerguide/data-attribution.html
+- AWS Service Terms, Section 82 (Amazon Location): https://aws.amazon.com/service-terms/
 - Pembatasan API key Amazon Location: https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-properties-location-apikey-apikeyrestrictions.html
 - Perlindungan data Bedrock: https://docs.aws.amazon.com/bedrock/latest/userguide/data-protection.html
 - Free plan AWS untuk evaluasi, bukan data sensitif: https://aws.amazon.com/free/faqs/

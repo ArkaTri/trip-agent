@@ -1,6 +1,6 @@
 # Skema data
 
-Versi 1.0 · 14 Des 2026 · Status: disetujui 21 Des 2026
+Versi 1.1 · 29 Des 2026 · Status: disetujui
 Isi: kontrak JSON (input, itinerary, biaya), tabel SQL, fungsi SQL, aturan migrasi, dan data statis.
 
 ---
@@ -8,7 +8,7 @@ Isi: kontrak JSON (input, itinerary, biaya), tabel SQL, fungsi SQL, aturan migra
 ## 1. Prinsip
 1. **Satu sumber kontrak.** Model Pydantic di `services/planner/src/planner/schemas/` → diekspor ke `schemas/*.schema.json` → tipe TypeScript di `apps/web` dan validasi request dengan Ajv. CI gagal kalau file hasil ekspor tidak sinkron (ADR-008).
 2. **Itinerary = JSONB berversi.** Disimpan di `itinerary_versions`. Setiap simpan menambah baris baru; baris lama tidak diubah (ADR-011).
-3. **Data tempat hanya dari hasil `Stored`.** Tabel `places` hanya berisi tempat yang diambil dengan `intendedUse = Stored` (domain D1). Data penyedia tidak pernah masuk ke file repo.
+3. **Data penyedia yang disimpan hanya tempat dari `SearchText` + `IntendedUse=Storage`** (domain D1). Menit, jarak, dan geometri rute tidak disimpan (domain D7). Data penyedia tidak pernah masuk ke file repo.
 4. **Semua tabel memakai RLS.** Detail kebijakan di `security-config.md`.
 5. **Uang = integer Rupiah. Waktu slot = string `HH:MM` WIB. Timestamp = `timestamptz` UTC.**
 
@@ -71,7 +71,7 @@ Isi: kontrak JSON (input, itinerary, biaya), tabel SQL, fungsi SQL, aturan migra
           "end": "08:20",
           "title": "Perjalanan Jombang → Batu",
           "place": null,
-          "travel": { "minutes": 125, "distance_km": 84.6, "source": "provider" },
+          "travel": { "source": "provider" },
           "est_cost_per_person_idr": 0,
           "cost_is_estimate": false,
           "note": "",
@@ -81,7 +81,7 @@ Isi: kontrak JSON (input, itinerary, biaya), tabel SQL, fungsi SQL, aturan migra
               { "code": "TRAVEL_TIME", "severity": "error", "status": "pass", "message": "" }
             ]
           },
-          "links": { "google_maps": null }
+          "links": { "google_maps": null, "opening_hours_source": null }
         }
       ]
     }
@@ -96,9 +96,10 @@ Isi: kontrak JSON (input, itinerary, biaya), tabel SQL, fungsi SQL, aturan migra
 `{ "place_id": "uuid", "provider": "aws", "provider_place_id": "...", "name": "...", "category": "nature", "lat": 0, "lng": 0 }`
 
 **Kategori internal:** `nature`, `theme_park`, `culture`, `viewpoint`, `culinary`, `shopping`, `worship`, `lodging`, `other`.
-**`travel.source`:** `provider` (dari API rute) atau `estimate` (perkiraan garis lurus, domain V3).
+**`travel.source`:** `provider` (dari API rute) atau `estimate` (perkiraan garis lurus, domain V3). Menit dan km tidak ada di kontrak ini (ADR-015); jeda antar slot dihitung dari `start` dan `end`.
 **`validation.status`:** `pass` / `fail` / `unknown`. `checks[].severity`: `error` / `warning`.
 **`links.google_maps`:** URL pencarian Google Maps (nama + koordinat), hanya link, tanpa API key.
+**`links.opening_hours_source`:** `source_url` dari jam buka kurasi yang dipakai di cek V4; `null` bila tidak ada.
 
 ### 2.3 CostBreakdown
 ```json
@@ -112,7 +113,7 @@ Isi: kontrak JSON (input, itinerary, biaya), tabel SQL, fungsi SQL, aturan migra
     "lodging_per_night_idr": 1500000
   },
   "items": [
-    { "code": "fuel", "label": "BBM", "amount_idr": 200000, "is_estimate": true, "formula": "240 km ÷ 12 km/L × Rp10.000 × 1" }
+    { "code": "fuel", "label": "BBM", "amount_idr": 200000, "is_estimate": true, "formula": "jarak rute ÷ 12 km/L × Rp10.000 × 1 kendaraan" }
   ],
   "total_idr": 4250000,
   "per_person_idr": 709000,
@@ -210,11 +211,11 @@ Teks prompt dan respons **tidak** disimpan (berisi nama kandidat `SingleUse`, do
 | provider_categories | text[] | |
 | location | geography(Point, 4326) NOT NULL | |
 | address | text | |
-| opening_hours | jsonb | `{"mon": [["08:00","17:00"]], ...}`; null = tidak tersedia |
 | fetched_at | timestamptz NOT NULL | |
-| intended_use | text NOT NULL | `stored` (wajib untuk `aws`) |
+| intended_use | text NOT NULL | `storage` (wajib untuk `aws`) |
 | attribution | text NOT NULL | |
 Indeks: GIST `(location)`, `(category)`.
+Jam buka tidak ada di tabel ini; dipasangkan saat validasi dari `data/opening_hours.json` (§6).
 
 ### share_links
 | Kolom | Tipe | Catatan |
@@ -296,6 +297,27 @@ Dipakai fungsi `is_admin()` untuk halaman metrik.
 | `data/fuel_prices.json` | Harga BBM per jenis, tanggal berlaku, sumber | Bulanan |
 | `data/toll_presets.json` | Tarif tol rute populer (golongan I) + sumber + tanggal | Saat tarif berubah |
 | `data/holidays_2027.json` | Libur nasional + cuti bersama 2027 + sumber | Tahunan |
+| `data/opening_hours.json` | Jam buka kurasi tempat populer + sumber + tanggal cek | Sebelum entri berumur 180 hari |
 | `services/planner/tests/fixtures/` | Dunia fiktif untuk tes: tempat, jam buka, tabel waktu tempuh | Saat golden set bertambah |
+
+**Format `data/opening_hours.json`** (contoh fiktif; dunia fiktif di tes memakai format yang sama):
+```json
+{
+  "schema_version": "1.0",
+  "regions": { "kota-uji": { "lat": -7.0, "lng": 112.0 } },
+  "places": [
+    {
+      "region": "kota-uji",
+      "names": ["Museum Uji", "Museum Uji Kota"],
+      "hours": { "mon": [], "tue": [["08:00", "16:00"]] },
+      "source_url": "https://example.com/jam-buka",
+      "checked_at": "2026-12-29"
+    }
+  ]
+}
+```
+- `hours`: array kosong = tutup; hari yang tidak ditulis = belum diketahui.
+- Cocok bila nama tempat (huruf kecil, tanpa tanda baca, spasi dirapikan) sama persis dengan salah satu `names`, dan tempat ≤30 km dari pusat `region`.
+- `names` ditulis dari sumber resmi atau nama umum, bukan disalin dari respons penyedia.
 
 **Rencana contoh** tidak disimpan sebagai file repo (berisi nama tempat dari penyedia). Rencana dibuat lewat pipeline asli dengan skrip admin, lalu ditandai `trips.is_sample = true` di database.

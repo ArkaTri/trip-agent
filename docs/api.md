@@ -1,6 +1,6 @@
 # Kontrak API
 
-Versi 1.0 · 14 Des 2026 · Status: disetujui 21 Des 2026
+Versi 1.1 · 29 Des 2026 · Status: disetujui
 Bagian A = API HTTP di Vercel (`/api/v1`). Bagian B = kontrak internal Lambda planner.
 Bentuk body memakai kontrak di `data-schema.md` (TripRequest, Itinerary, CostBreakdown).
 
@@ -87,7 +87,7 @@ Query: `version` (opsional, default terbaru). Memperbarui `last_opened_at`.
 // request
 { "base_version": 3, "itinerary": { "...": "Itinerary hasil edit" }, "cost_assumptions": { "...": "opsional, CostBreakdown.assumptions" } }
 ```
-Server: cek kepemilikan → cek `base_version` = versi terbaru → panggil `planner-sync` action `validate` (menghitung ulang rute untuk pasangan slot yang berubah, status, dan biaya) → simpan versi baru `source = edited`.
+Server: cek kepemilikan → cek `base_version` = versi terbaru → panggil `planner-sync` action `validate` (menghitung ulang semua leg rute, status, dan biaya; menit dan km rute tidak dikembalikan maupun disimpan, ADR-015) → simpan versi baru `source = edited`.
 ```json
 // 200
 { "version": 4, "itinerary": { "...": "..." }, "summary": { "...": "..." } }
@@ -99,17 +99,18 @@ Batas: 20/menit/pengguna.
 ```json
 // request
 { "trip_id": "uuid", "near": { "lat": -7.87, "lng": 112.52 }, "query": "kuliner", "category": "culinary" }
-// 200 — hasil SingleUse, hanya untuk ditampilkan, tidak disimpan
-{ "candidates": [ { "provider_place_id": "...", "name": "...", "category": "culinary", "distance_km": 2.4 } ] }
+// 200 — hasil SingleUse, hanya untuk ditampilkan, tidak disimpan. distance_km = garis lurus
+{ "candidates": [ { "provider_place_id": "...", "name": "...", "category": "culinary", "lat": -7.88, "lng": 112.53, "distance_km": 2.4 } ] }
 ```
 
 ### A7. `POST /api/v1/places/resolve` 🔒 — ambil tempat terpilih
 ```json
 // request
-{ "provider_place_id": "..." }
-// 200 — diambil dengan Stored dan disimpan di places
+{ "provider_place_id": "...", "name": "...", "lat": -7.88, "lng": 112.53 }
+// 200 — diambil dengan SearchText + Storage dan disimpan di places
 { "place": { "place_id": "uuid", "provider": "aws", "provider_place_id": "...", "name": "...", "category": "culinary", "lat": 0, "lng": 0, "opening_hours": null } }
 ```
+`name`, `lat`, dan `lng` hanya dipakai untuk mencari ulang. Tempat disimpan bila penyedia mengembalikan `provider_place_id` yang sama; selain itu 404 `NOT_FOUND`. `opening_hours` berasal dari data kurasi (ADR-013), `null` bila tidak ada.
 
 ### A8. `POST /api/v1/trips/{trip_id}/share` 🔒 — buat link baca-saja
 Kalau link aktif sudah ada, dikembalikan link yang sama (200); kalau belum, dibuat baru (201).
@@ -176,18 +177,18 @@ Membaca job + trip dari Supabase, menjalankan pipeline (`architecture.md` §4), 
 // event
 { "action": "validate", "payload": { "trip_id": "uuid", "request": { "...": "TripRequest" }, "itinerary": { "...": "..." }, "cost_assumptions": { "...": "..." } } }
 { "action": "search_places", "payload": { "near": { "lat": 0, "lng": 0 }, "query": "...", "category": "culinary" } }
-{ "action": "resolve_place", "payload": { "provider_place_id": "..." } }
+{ "action": "resolve_place", "payload": { "provider_place_id": "...", "name": "...", "lat": 0, "lng": 0 } }
 // response
 { "ok": true, "data": { "...": "..." } }
 { "ok": false, "error": { "code": "PROVIDER_UNAVAILABLE", "message": "..." } }
 ```
-Timeout 15 dtk. `validate` mengembalikan itinerary dengan status, waktu tempuh, dan biaya yang sudah dihitung ulang.
+Timeout 15 dtk. `validate` mengembalikan itinerary dengan status dan biaya yang sudah dihitung ulang.
 
 ### B3. `planner-daily` (EventBridge Scheduler, 00.30 WIB)
 Urutan: `rollup_daily_metrics(kemarin)` → `purge_stale_guest_trips()` → hitung perkiraan biaya kumulatif → bila ≥ US$70 set `generation_enabled = false` → kirim ringkasan ke Telegram (bila token ada). Panggilan ke Supabase sekaligus menjaga project tetap aktif.
 
 ### B4. `planner-weekly` (EventBridge Scheduler, Senin 02.00 WIB)
-Ambil tempat yang dirujuk rencana 30 hari terakhir dengan `fetched_at` > 30 hari → `GetPlace` `Stored` → update `places`. Maksimal 100 panggilan per run.
+Ambil tempat yang dirujuk rencana 30 hari terakhir dengan `fetched_at` > 30 hari → `SearchText` + `Storage` dengan nama dan posisi tersimpan → update `places` bila `PlaceId` sama. Maksimal 100 panggilan per run.
 
 ---
 

@@ -1,16 +1,16 @@
 # PRD — Trip Agent (MVP)
 
-Versi 1.1 · 21 Des 2026 · Status: **disetujui** · Pemilik: Arka
+Versi 1.2 · 29 Des 2026 · Status: **disetujui** · Pemilik: Arka
 Label: FAKTA = ada sumber; ASUMSI = perkiraan, diukur saat build.
 
 ---
 
 ## 1. Ringkasan
-Trip Agent membantu grup kecil (1–20 orang) menyusun rencana liburan darat di Pulau Jawa dengan kendaraan pribadi. Hasilnya: jadwal per hari yang dicek (tempat buka, waktu tempuh cukup), estimasi biaya total, dan patungan per orang. Rencana tampil sebagai tabel yang bisa diedit dan dibagikan lewat link baca-saja.
+Trip Agent membantu grup kecil (1–20 orang) menyusun rencana liburan darat di Pulau Jawa dengan kendaraan pribadi. Hasilnya: jadwal per hari dengan waktu tempuh yang dicek, estimasi biaya total, dan patungan per orang. Rencana tampil sebagai tabel yang bisa diedit dan dibagikan lewat link baca-saja.
 
 ## 2. Masalah
 - Rencana liburan grup biasanya disusun manual di grup chat: cari tempat di Maps/TikTok, kira-kira waktu tempuh, hitung biaya di catatan. Lama dan sering salah: tempat ternyata tutup, jadwal terlalu padat, biaya bensin/tol/parkir lupa dihitung.
-- Chatbot umum bisa membuat itinerary, tapi (ASUMSI, diukur lewat benchmark B di `eval-plan.md`): jam buka dan waktu tempuh tidak dicek sistematis, biaya tidak lengkap, hasil berupa teks yang sulit diedit dan dibagikan.
+- Chatbot umum bisa membuat itinerary, tapi (ASUMSI, diukur lewat benchmark B di `eval-plan.md`): waktu tempuh tidak dicek sistematis, biaya tidak lengkap, hasil berupa teks yang sulit diedit dan dibagikan.
 
 ## 3. Tujuan
 **Produk**
@@ -62,7 +62,7 @@ Catatan: no. 11 tidak dipotong habis. Minimal yang wajib ada: deploy otomatis, C
 jumlah orang · tanggal mulai · jumlah hari (1–4) · jam berangkat · kota asal · tujuan · titik mampir (maks 2) · area penginapan + biaya per malam (opsional; wajib untuk staycation) · kendaraan (mobil/motor, jumlah, jenis BBM) · mode (vacation/staycation) · level budget (hemat/sedang/nyaman) · preferensi (halal, ramah anak) · tol per kendaraan (opsional) · catatan ≤200 karakter.
 
 **Output**:
-- Per hari: daftar slot (jam mulai–selesai, jenis, tempat/kegiatan, waktu tempuh dari slot sebelumnya, perkiraan biaya per orang, status validasi + alasan, link "Buka di Google Maps").
+- Per hari: daftar slot (jam mulai–selesai, jenis, tempat/kegiatan, jeda dari slot sebelumnya yang sudah mencakup waktu tempuh, perkiraan biaya per orang, status validasi + alasan, link "Buka di Google Maps").
 - Ringkasan biaya: per komponen, total, per orang, selisih pembulatan, asumsi yang dipakai.
 - Peringatan (contoh: hari libur nasional, menyetir >8 jam).
 - Atribusi sumber data.
@@ -77,7 +77,7 @@ jumlah orang · tanggal mulai · jumlah hari (1–4) · jam berangkat · kota as
 **Operasional (produksi)**
 - Latensi generate p50 ≤30 dtk, p95 ≤60 dtk.
 - Error rate job <5%.
-- Biaya per rencana dipantau (target ditetapkan setelah spike awal).
+- Biaya pembuatan ≤ US$0,15 per rencana.
 
 **Produk (7 hari setelah rilis)**
 - ≥20 orang unik membuat rencana.
@@ -88,7 +88,7 @@ jumlah orang · tanggal mulai · jumlah hari (1–4) · jam berangkat · kota as
 - Peserta uji 1: menit menyusun rencana manual vs dengan Trip Agent.
 
 ## 9. Batasan & asumsi
-- Data tempat, rute, dan peta: Amazon Location Service dengan GrabMaps; cakupan Indonesia, data tempat mencakup jam operasional (FAKTA). Seberapa lengkap jam buka di wilayah target = ASUMSI, diukur di spike awal.
+- Data tempat, rute, dan peta: Amazon Location Service dengan GrabMaps; cakupan Indonesia (FAKTA). Penyedia ini tidak menyediakan jam buka di region yang dipakai (FAKTA, `spike-results.md`); jam buka hanya dicek untuk tempat populer yang dikurasi manual (ADR-013).
 - Infrastruktur AWS berjalan dengan kredit terbatas yang berakhir 7 Mar 2027. Ada batas biaya, kill switch, dan jalur migrasi (`architecture.md`).
 - LLM: Amazon Bedrock. Bedrock tidak menyimpan prompt/hasil dan tidak memakainya untuk melatih model (FAKTA).
 - Semua tujuan MVP di zona WIB (Pulau Jawa).
@@ -97,9 +97,9 @@ jumlah orang · tanggal mulai · jumlah hari (1–4) · jam berangkat · kota as
 ## 10. Risiko utama
 | Risiko | Dampak | Mitigasi |
 |---|---|---|
-| Jam buka di data penyedia minim | Banyak slot "belum diketahui" | Status jujur + link Google Maps; tidak menebak jam buka |
+| Jam buka hanya ada untuk tempat kurasi | Banyak slot "belum diketahui" | Kurasi ±50 tempat populer; status jujur + link Google Maps; pesan produk tidak menjanjikan jam buka semua tempat |
 | Kredit habis sebelum 7 Mar 2027 | Akun ditangguhkan, aplikasi mati | Kuota per pengguna + batas global harian + kill switch + AWS Budgets |
-| Model Bedrock yang cocok tidak tersedia di region | Planner tidak jalan | Spike awal; cadangan panggil Bedrock di us-east-1 |
+| Model Bedrock terpilih ditarik dari `us-east-1` | Planner tidak jalan | Tiga kandidat lolos uji awal; ganti lewat env + live eval |
 | Sepi pengguna | Metrik produk tidak tercapai | Rencana contoh dan link bagikan |
 | Molor | Rilis mundur | Tanggal tetap, potong lingkup dari bawah |
 
@@ -110,6 +110,6 @@ Target rilis MVP: Januari 2027, sebelum long weekend Imlek 5–7 Feb 2027. Metri
 `domain.md` (aturan & istilah) · `data-schema.md` · `architecture.md` · `adr.md` · `api.md` · `flows.md` · `security-config.md` · `eval-plan.md` · `../.env.example`
 
 ## Sumber
-- GrabMaps di Amazon Location (cakupan Indonesia, jam operasional): https://aws.amazon.com/location/grabmaps
+- GrabMaps di Amazon Location (cakupan Indonesia): https://aws.amazon.com/location/grabmaps
 - Perlindungan data Bedrock: https://docs.aws.amazon.com/bedrock/latest/userguide/data-protection.html
 - Kredit dan masa berlaku Free plan: https://aws.amazon.com/free/faqs/

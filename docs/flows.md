@@ -1,6 +1,6 @@
 # Alur pengguna, edge case, wireframe low-fi
 
-Versi 1.0 · 14 Des 2026 · Status: disetujui 21 Des 2026
+Versi 1.1 · 29 Des 2026 · Status: disetujui
 Teks UI dalam Bahasa Indonesia. Wireframe = susunan isi, bukan desain visual.
 
 ---
@@ -27,8 +27,9 @@ Teks UI dalam Bahasa Indonesia. Wireframe = susunan isi, bukan desain visual.
 4. Redirect ke `/rencana/[id]` → tampilan progress (langkah + persen).
 5. Selesai → hasil tampil. Event: `form_start`, `form_submit`, `plan_ready`/`plan_failed`.
 
-**F3 — Membaca hasil:** tab per hari · tabel slot (jam, jenis, tempat, waktu tempuh, biaya/orang, status) · peta pin bernomor sesuai urutan · panel biaya (total, per orang, asumsi) · daftar peringatan · atribusi.
+**F3 — Membaca hasil:** tab per hari · tabel slot (jam, jenis, tempat, jeda, biaya/orang, status) · peta pin bernomor sesuai urutan · panel biaya (total, per orang, asumsi) · daftar peringatan · atribusi.
 Status slot: ✅ lolos · ❌ gagal + alasan · ❔ belum diketahui + "Cek di Google Maps".
+Jeda dihitung di browser dari jam slot dan sudah mencakup waktu tempuh + 15 menit. Slot dengan jam buka kurasi menampilkan "Buka 08.00–16.00, dicek 29 Des 2026" + tautan sumber.
 
 **F4 — Edit tabel:** klik sel jam → ubah → "Simpan" → `PUT .../itinerary` → status dihitung ulang. Aksi per baris: ubah jam, hapus, tambah slot di bawah, ganti tempat (F5). Satu tombol "Simpan perubahan" per sesi edit (bukan simpan tiap ketik).
 
@@ -56,7 +57,7 @@ Status slot: ✅ lolos · ❌ gagal + alasan · ❔ belum diketahui + "Cek di Go
 | E5 | LLM memilih ID di luar kandidat | Slot dibuang, masuk perbaikan |
 | E6 | Bedrock throttling/timeout | Retry backoff 2x; gagal → `PROVIDER_UNAVAILABLE` |
 | E7 | Amazon Location error | Retry 2x; rute gagal → waktu tempuh perkiraan + status ❔ |
-| E8 | Jam buka tidak tersedia | ❔ + "Cek di Google Maps"; tidak menebak jam |
+| E8 | Tempat tidak punya jam buka kurasi, atau tanggal cek > 180 hari | ❔ + "Cek di Google Maps"; tidak menebak jam |
 | E9 | Tempat tutup di hari itu | ❌ → perbaikan otomatis; masih gagal → tetap ❌ dengan alasan "Tutup hari Senin" |
 | E10 | Jadwal melebihi jam aktif | Kegiatan prioritas terendah dibuang + peringatan |
 | E11 | Menyetir > 8 jam sehari | Peringatan + saran tambah hari |
@@ -83,8 +84,8 @@ Status slot: ✅ lolos · ❌ gagal + alasan · ❔ belum diketahui + "Cek di Go
 +------------------------------------------------------------+
 | Trip Agent                                   [Rencana saya] |
 |                                                            |
-|  Rencana liburan grup yang dicek: jam buka, waktu tempuh,  |
-|  dan patungan biaya.                                       |
+|  Rencana liburan grup dengan waktu tempuh dan patungan     |
+|  yang dihitung otomatis.                                   |
 |  [ Susun rencana ]                                         |
 |                                                            |
 |  Coba contoh:                                              |
@@ -122,8 +123,8 @@ Status slot: ✅ lolos · ❌ gagal + alasan · ❔ belum diketahui + "Cek di Go
 | Menyusun rencana Jombang → Batu (3 hari)                   |
 | [##########--------------] 50%                             |
 | ✓ Mencari lokasi  ✓ Mencari tempat  • Memilih & mengurutkan|
-|   Mengecek jam buka  Menghitung waktu tempuh  Menghitung   |
-|   biaya                                                    |
+|   Menyimpan tempat  Menghitung waktu tempuh  Mengecek      |
+|   jadwal  Menghitung biaya                                 |
 +------------------------------------------------------------+
 ```
 
@@ -134,10 +135,10 @@ Status slot: ✅ lolos · ❌ gagal + alasan · ❔ belum diketahui + "Cek di Go
 | Siap pakai: 12 ✅  0 ❌  3 ❔   Per orang: Rp709.000        |
 | [Hari 1] [Hari 2] [Hari 3]                                 |
 +-----------------------------------+------------------------+
-| Jam         Kegiatan     Tempuh St|        PETA            |
-| 06:00-08:20 Perjalanan   125m   ✅|   (1)                  |
+| Jam         Kegiatan     Jeda   St|        PETA            |
+| 06:00-08:20 Perjalanan   -      ✅|   (1)                  |
 | 08:35-10:35 Tempat A     15m    ✅|        (2)             |
-| 11:30-12:30 Makan siang  10m    ❔|  (3)                   |
+| 11:30-12:30 Makan siang  55m    ❔|  (3)                   |
 |   └ Jam buka belum diketahui [Cek di Google Maps]          |
 | ...                    [Ganti][Hapus][+]                   |
 +-----------------------------------+------------------------+

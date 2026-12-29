@@ -6,19 +6,22 @@ Aturan: keputusan yang sudah `Diterima` tidak diedit isinya. Kalau berubah, tuli
 | No | Judul | Status |
 |---|---|---|
 | 001 | Catat keputusan dengan ADR | Diterima |
-| 002 | Data tempat & rute: Amazon Location (GrabMaps) lewat adapter | Diterima |
+| 002 | Data tempat & rute: Amazon Location (GrabMaps) lewat adapter | Diterima; bagian jam buka direvisi oleh ADR-013 |
 | 003 | Planner = workflow deterministik + 2 panggilan LLM | Diterima |
 | 004 | Planner Python di Lambda, dipanggil async dari Vercel via OIDC | Diterima |
 | 005 | Satu penyimpanan data: Supabase Postgres + PostGIS | Diterima |
 | 006 | Validator dan kalkulator biaya hanya di Python | Diterima |
 | 007 | Tamu = anonymous user Supabase; login = tautkan Google | Diterima |
 | 008 | Kontrak data: Pydantic → JSON Schema → TypeScript + Ajv | Diterima |
-| 009 | Data tempat: kandidat `SingleUse`, tempat terpilih `Stored` | Diterima |
+| 009 | Data tempat: kandidat `SingleUse`, tempat terpilih `Stored` | Digantikan oleh ADR-014 |
 | 010 | IaC dengan AWS SAM, deploy dari GitHub Actions via OIDC | Diterima |
 | 011 | Itinerary JSONB berversi (append-only) | Diterima |
 | 012 | Model LLM dipilih lewat spike dengan kriteria tertulis | Diterima |
+| 013 | Jam buka dari kurasi manual dengan sumber dan tanggal cek | Diterima |
+| 014 | Tempat terpilih disimpan lewat `SearchText` + `Storage` | Diterima (menggantikan ADR-009) |
+| 015 | Waktu tempuh dan jarak rute tidak disimpan | Diterima |
 
-Semua ADR di atas diterima pada 21 Des 2026.
+ADR-001–012 diterima pada 21 Des 2026. ADR-013–015 diterima pada 29 Des 2026.
 
 ---
 
@@ -94,9 +97,36 @@ Semua ADR di atas diterima pada 21 Des 2026.
 - **Alternatif ditolak:** Memilih dari reputasi saja tanpa uji.
 - **Konsekuensi:** Ganti model = ubah env + jalankan live eval + catat hasil.
 
+## ADR-013 — Jam buka dari kurasi manual dengan sumber dan tanggal cek
+- **Konteks:** ADR-002 menganggap data tempat GrabMaps memuat jam operasional. Pengukuran menunjukkan 0% dari 100 `GetPlace` dan 1.976 hasil `SearchText` (`spike-results.md`). Referensi API menyatakan field `OpeningHours` tidak tersedia di `ap-southeast-1`/`ap-southeast-5`, dan `AdditionalFeatures` di sana hanya menerima `TimeZone`. Tanpa sumber lain, aturan V4 selalu `unknown`.
+- **Keputusan:** Jam buka tempat populer dikumpulkan manual dari situs atau akun resmi pengelola ke `data/opening_hours.json`, target awal ±50 tempat (10 per wilayah benchmark). Setiap entri wajib punya `source_url` dan `checked_at`. Tempat dicocokkan dengan nama/alias yang sama persis setelah normalisasi, di dalam 30 km dari pusat wilayah entri. Entri yang dicek lebih dari 180 hari lalu dianggap tidak tersedia. Tempat tanpa entri tetap `unknown` + tombol "Cek di Google Maps".
+- **Alternatif ditolak:** Tanpa kurasi (tempat paling populer pun tidak pernah dicek); tag `opening_hours` OpenStreetMap (pedoman OSMF tidak mencakup satu atribut yang diisi dari sumber campuran, dan AWS Service Terms 82.4(d) melarang Location Data terkena lisensi database terbuka); Google Maps Platform (butuh billing); pencocokan nama secara fuzzy (salah cocok menghasilkan jam buka yang keliru, lebih buruk daripada `unknown`).
+- **Konsekuensi:** Ada pekerjaan manual berkala. Pesan produk tidak menjanjikan jam buka semua tempat. Data kurasi milik sendiri, jadi boleh masuk repo dan tetap terpakai bila penyedia tempat berganti.
+
+## ADR-014 — Tempat terpilih disimpan lewat `SearchText` + `Storage`
+- **Konteks:** ADR-009 mengandalkan `GetPlace` + `Stored`. Di region GrabMaps, `GetPlace` dan `SearchNearby` tidak mendukung `IntendedUse`; hanya `SearchText` yang menerimanya, dengan nilai `Storage` (bucket harga: Stored). Dokumentasi `SearchText` mewajibkan nilai itu bila hasil disimpan. Pencarian kandidat dengan `SearchNearby` + kategori lolos di 5/5 wilayah, sedangkan `SearchText` 4/5.
+- **Keputusan:**
+  1. Kandidat dicari dengan `SearchNearby` + filter kategori. Hasilnya hanya ada di memori job.
+  2. Tempat yang masuk itinerary dicari ulang dengan `SearchText` (nama kandidat, lingkaran 1 km di posisinya, `IntendedUse=Storage`). Hasil dengan `PlaceId` yang sama disimpan di `places` dan dipakai ulang lintas rencana selama ≤30 hari.
+  3. Tempat yang tidak ditemukan ulang diganti kandidat berikutnya.
+  4. Geocode asal, tujuan, dan titik mampir juga memakai `SearchText` + `Storage`, karena operasi `Geocode` ditolak di region ini.
+- **Syarat:** `PlaceId` yang sama ditemukan untuk ≥80% tempat uji (spike S8). Di bawah itu, langkah 1–2 diganti dengan mencari kandidat langsung lewat `SearchText` + `Storage` per kategori; interface adapter tidak berubah.
+- **Alternatif ditolak:** Menyimpan hasil `SearchNearby`/`GetPlace` (tidak diizinkan tanpa `Storage`); hanya menyimpan `PlaceId` lalu memanggil ulang setiap rencana dibuka (biaya dan latensi naik mengikuti jumlah pembuka link bagikan).
+- **Konsekuensi:** Setiap tempat baru memakan satu panggilan bucket Stored (US$4 per 1.000). Prompt dan respons LLM tetap tidak disimpan. `resolve` membutuhkan nama dan posisi kandidat, bukan hanya ID.
+
+## ADR-015 — Waktu tempuh dan jarak rute tidak disimpan
+- **Konteks:** AWS Service Terms 82.4(a) melarang menyimpan atau meng-cache Location Data, termasuk rute dan waktu tempuh. Pengecualian 30 hari untuk hasil rute hanya menyebut HERE dan Esri, bukan Grab. Rancangan awal menyimpan menit dan kilometer di setiap versi itinerary.
+- **Keputusan:** Menit, jarak, dan geometri dari `CalculateRoutes` hanya ada di memori selama job atau validasi. Yang disimpan adalah keluaran aplikasi: jam slot (dibulatkan ke atas ke kelipatan 5 menit), status validasi, dan nominal biaya. Setiap simpan edit menghitung ulang semua leg.
+- **Alternatif ditolak:** Tetap menyimpan (bertentangan dengan syarat layanan); menghitung ulang setiap rencana dibuka (biaya mengikuti jumlah pembaca); openrouteservice sebagai sumber rute (menambah penyedia dan kewajiban lisensi database terbuka).
+- **Konsekuensi:** Kolom waktu tempuh di tabel diganti jeda antar slot yang dihitung dari jam slot. Rumus BBM yang ditampilkan tidak memuat total kilometer. Biaya simpan edit untuk 18 leg: ±US$0,009 (mobil) atau ±US$0,027 (motor). Ini pembacaan atas syarat layanan, bukan nasihat hukum; ditinjau ulang bila AWS memperbarui ketentuan untuk Grab.
+
 ## Sumber
 - GrabMaps: https://aws.amazon.com/location/grabmaps
 - `intendedUse = Stored`: https://docs.aws.amazon.com/location/latest/developerguide/places-pricing.html
+- Parameter `SearchText` dan batasan region GrabMaps: https://docs.aws.amazon.com/boto3/latest/reference/services/geo-places/client/search_text.html
+- Parameter `GetPlace` dan batasan region GrabMaps: https://docs.aws.amazon.com/location/latest/APIReference/API_geoplaces_GetPlace.html
+- AWS Service Terms, Section 82: https://aws.amazon.com/service-terms/
+- Pedoman Collective Database OSMF: https://osmfoundation.org/wiki/Community_Guidelines/Collective_Database_Guideline_Guideline
 - Anonymous sign-in Supabase: https://supabase.com/docs/guides/auth/auth-anonymous
 - OIDC Vercel → AWS: https://vercel.com/docs/oidc/aws
 - Layanan dalam Free plan AWS: https://docs.aws.amazon.com/accounts/latest/reference/supported-services-sign-up-new.md

@@ -1,6 +1,6 @@
 # Rencana eval & tes
 
-Versi 1.0 · 14 Des 2026 · Status: disetujui 21 Des 2026
+Versi 1.1 · 29 Des 2026 · Status: disetujui
 Tujuan: setiap perubahan kode, prompt, atau model bisa dibuktikan tidak menurunkan kualitas, dan kualitas produksi bisa diukur.
 
 ---
@@ -15,7 +15,7 @@ Tujuan: setiap perubahan kode, prompt, atau model bisa dibuktikan tidak menurunk
 ## 2. Lapisan tes
 | Lapisan | Alat | Isi | Jalan di |
 |---|---|---|---|
-| Unit (Python) | pytest | Setiap aturan validator V1–V11, rumus biaya C1–C8 (termasuk pembulatan), penjadwal (jendela makan, buffer, istirahat), konversi jam buka | CI, setiap push |
+| Unit (Python) | pytest | Setiap aturan validator V1–V11, rumus biaya C1–C8 (termasuk pembulatan), penjadwal (jendela makan, buffer, istirahat), pencocokan nama dan masa berlaku jam buka kurasi | CI, setiap push |
 | Unit (TS) | Vitest | Utilitas format Rupiah/jam, mapping error API, penyusun query | CI |
 | Kontrak | skrip ekspor + diff | JSON Schema hasil ekspor = yang di-commit; contoh JSON lolos skema | CI |
 | Database | pgTAP (`supabase test db`) | Kebijakan RLS (matriks akses), fungsi kuota, `get_shared_trip` | CI |
@@ -57,7 +57,7 @@ Tujuan: setiap perubahan kode, prompt, atau model bisa dibuktikan tidak menurunk
 | Perbaikan dipakai | % job dengan repair | Dilaporkan | Live + produksi |
 | Latensi generate | `finished_at − queued_at` | p50 ≤30 dtk, p95 ≤60 dtk | Produksi |
 | Error job | `failed ÷ semua` | <5% | Produksi |
-| Biaya per rencana | `est_cost_usd` | Target ditetapkan setelah spike awal | Produksi |
+| Biaya per rencana | `est_cost_usd` | ≤ US$0,15 per pembuatan | Produksi |
 
 ## 5. Gerbang CI (wajib lulus sebelum merge ke `main`)
 1. Lint + format: ESLint, Prettier, ruff.
@@ -96,6 +96,8 @@ Pembanding manual (opsional): ChatGPT, Gemini, MaiA dengan prompt yang sama. Yan
 - [ ] Kuota: rencana ke-4 sebagai tamu ditolak dengan pesan
 - [ ] Kill switch: `generation_enabled = false` → form nonaktif, contoh tetap jalan
 - [ ] Atribusi dan halaman privasi tampil
+- [ ] Setiap entri `data/opening_hours.json` punya `source_url` yang bisa dibuka dan `checked_at` ≤180 hari
+- [ ] Itinerary tersimpan tidak memuat menit atau km rute
 - [ ] Sentry menerima error uji; ringkasan harian terkirim
 - [ ] `/admin/metrics` menampilkan data hari ini setelah rollup manual
 
